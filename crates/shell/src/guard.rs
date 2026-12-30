@@ -17,8 +17,12 @@ const CRASHES: &str = "DAWNBAR_CRASHES";
 fn spawn(how: &str, pid: u32, crashes: u32) {
     if let Ok(exe) = std::env::current_exe() {
         // Its own process group, so closing a console does not take it along.
-        let _ = Command::new(exe).args([how, &pid.to_string()]).env(CRASHES, crashes.to_string()).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
+        let _ = Command::new(exe).args([how, &pid.to_string()]).env(util::FAMILY, util::family().unwrap_or_default()).env(CRASHES, crashes.to_string()).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
     }
+}
+/// Started once more after a crash, by way of Windows, which passes on arguments only.
+pub fn note_crashes(n: &str) {
+    std::env::set_var(CRASHES, n);
 }
 fn crashes() -> u32 {
     let n = std::env::var(CRASHES).ok().and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -81,7 +85,9 @@ pub fn watch(pid: u32) {
     put_back();
     let row = end.and_then(|(code, lived)| again(code, lived, before));
     if let (Some(row), false, Ok(exe)) = (row, running(), std::env::current_exe()) {
-        let _ = Command::new(exe).env(CRASHES, row.to_string()).spawn();
+        if !util::activate(&format!("--again {row}")) {
+            let _ = Command::new(exe).env(CRASHES, row.to_string()).spawn();
+        }
         return;
     }
     // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back.

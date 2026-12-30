@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::core::{w, Error, HSTRING};
+use windows::ApplicationModel::{StartupTask, StartupTaskState};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
@@ -49,18 +50,37 @@ fn starts(entry: &str) -> bool {
     let there = |p: &str| Path::new(p).is_file();
     there(&smooth_core::removal::split(entry, there).0)
 }
+/// The switch of Windows for a package, named in its manifest.
+fn task() -> windows::core::Result<StartupTask> {
+    StartupTask::GetAsync(&HSTRING::from("DawnbarStart"))?.join()
+}
 pub fn autostart() -> bool {
+    if util::family().is_some() {
+        return task().and_then(|t| t.State()).is_ok_and(|s| matches!(s, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy));
+    }
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
     !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| starts(&e))
 }
 /// The copy that was to start with Windows is gone or lies elsewhere now: then it is this one. Another copy that is
 /// still there was chosen, and stays.
 pub fn mend_autostart() {
-    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| !starts(&e)) {
+    if util::family().is_none() && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| !starts(&e)) {
         let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()));
     }
 }
 pub fn set_autostart(on: bool) -> Done {
+    if util::family().is_some() {
+        let t = task()?;
+        if !on {
+            return t.Disable();
+        }
+        return match t.RequestEnableAsync()?.join()? {
+            StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Ok(()),
+            // Switched off in Task Manager or in the settings. Then only the user can switch it on again, there.
+            _ if util::open("ms-settings:startupapps") => Ok(()),
+            _ => Err(E_FAIL.into()),
+        };
+    }
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
         util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
@@ -99,7 +119,7 @@ fn stop(file: &Path) -> Done {
 
 /// Whether this is the installed copy, and not one that runs from where it was downloaded to.
 pub fn installed() -> bool {
-    exe() == home().join("dawnbar.exe")
+    util::family().is_some() || exe() == home().join("dawnbar.exe")
 }
 /// Install from inside the running program. A second process does it, as this one has to leave for the installed copy.
 pub fn begin() -> Done {
@@ -395,7 +415,7 @@ fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
 }
 /// Connected, and to a copy of Dawnbar that is still there: whoever moves or deletes it can connect again.
 pub fn claude_ready() -> bool {
-    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| l.contains(FLAG) && copy(l).is_none_or(|p| p.is_file())))
+    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| l.contains(FLAG) && copy(l).is_none_or(|p| p.symlink_metadata().is_ok())))
 }
 /// Which copy of Dawnbar a status line runs. `None` if that is not plain to see: whoever has put a command of their own around it knows better.
 fn copy(line: &str) -> Option<&Path> {
@@ -422,7 +442,9 @@ pub fn claude_setup() -> Result<(), String> {
         std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
     }
     // Runs in whatever shell Claude Code uses: forward slashes work in all of them.
-    let path = util::short_path(&exe()).replace('\\', "/");
+    // The folder of a package changes with each version; the name Windows keeps for it does not.
+    let own = if util::family().is_some() { folder("LOCALAPPDATA", r"Microsoft\WindowsApps\dawnbar.exe") } else { exe() };
+    let path = util::short_path(&own).replace('\\', "/");
     let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
     let mut line = m.get("statusLine").and_then(|l| l.as_object()).cloned().unwrap_or_default();
     line.insert("type".into(), "command".into());

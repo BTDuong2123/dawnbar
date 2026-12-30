@@ -53,13 +53,40 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Dawnbar`, or `DAWNBAR_HOME` for tests and portable use.
+/// Tells the guard which package it belongs to: Windows may start it outside of that.
+pub const FAMILY: &str = "DAWNBAR_FAMILY";
+/// The package this runs from, when it comes from the Store. Windows then does the installing, the updating and the removing, and what
+/// a package writes to the registry reaches nobody else.
+pub fn family() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    let ask = || {
+        let (mut b, mut n) = ([0u16; 256], 256);
+        let found = unsafe { windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName(&mut n, Some(PWSTR(b.as_mut_ptr()))) }.is_ok();
+        found.then(|| text(&b)).or_else(|| std::env::var(FAMILY).ok()).filter(|f| !f.is_empty())
+    };
+    NAME.get_or_init(ask).as_deref()
+}
+/// Start this app anew by way of Windows, so that it belongs to its package again.
+pub fn activate(args: &str) -> bool {
+    let Some(f) = family() else { return false };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
+            .and_then(|m| m.ActivateApplication(&HSTRING::from(format!("{f}!{}", smooth_core::APP)), &HSTRING::from(args), AO_NONE))
+            .is_ok()
+    }
+}
+
+/// `%LOCALAPPDATA%\Dawnbar`, the folder Windows gives a package, or `DAWNBAR_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("DAWNBAR_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(smooth_core::APP)
+    match family() {
+        Some(f) => base.join("Packages").join(f).join("LocalState"),
+        None => base.join(smooth_core::APP),
+    }
 }
 
 pub fn now() -> i64 {
@@ -525,6 +552,11 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
 /// Ends the thread this runs on, here and now. What it holds stays as it is.
 pub fn end_thread() -> ! {
     unsafe { ExitThread(0) }
+}
+/// Go before other programs for a while. When Windows starts, everything wants the processor at once, and until the bar
+/// is there nobody has a taskbar.
+pub fn hurry(on: bool) {
+    let _ = unsafe { SetPriorityClass(GetCurrentProcess(), if on { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS }) };
 }
 /// Ends the program, here and now, without the goodbyes of the libraries: after a panic nobody knows what state they are in.
 pub fn end_process(code: u32) -> ! {

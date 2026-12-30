@@ -8,6 +8,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER};
 
 fn desktop() -> Result<IDesktopWallpaper> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
@@ -25,6 +26,13 @@ fn holds(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
+/// The picture that was chosen for the whole desktop, whether or not its file is still there. Empty for a plain colour.
+fn chosen() -> String {
+    let mut b = [0u16; 1024];
+    let read = unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, b.len() as u32, Some(b.as_mut_ptr() as _), Default::default()) };
+    if read.is_ok() { crate::util::text(&b) } else { String::new() }
+}
+
 /// The picture shown at a point of the desktop, or a plain colour if there is none.
 pub enum Picture {
     File(String),
@@ -37,6 +45,10 @@ pub fn current(x: i32, y: i32) -> Picture {
             let mut path = monitor(&d, x, y).and_then(|m| d.GetWallpaper(&m).ok()).map(take).unwrap_or_default();
             if path.is_empty() {
                 path = d.GetWallpaper(PCWSTR::null()).map(take).unwrap_or_default();
+            }
+            // When the file is gone, the first answer can be that there is no picture, while the desktop still shows it.
+            if path.is_empty() {
+                path = chosen();
             }
             if !path.is_empty() && std::path::Path::new(&path).is_file() {
                 return Ok(Picture::File(path));

@@ -523,6 +523,9 @@ impl App {
             Act::Vpn(name, on) => {
                 let _ = self.to.net.send(net::Cmd::Vpn(name, on));
             }
+            // Kept in the registry, where a package cannot change them for all of Windows.
+            Act::Night(_) if util::family().is_some() => self.act(Act::Url("ms-settings:nightlight".into()), at),
+            Act::AllDark(_) if util::family().is_some() => self.act(Act::Url("ms-settings:personalization-colors".into()), at),
             Act::Night(on) => {
                 self.st.night = Some(on);
                 // Windows may miss one of two changes made at the same time.

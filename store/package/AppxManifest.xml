@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- build-msix.ps1 puts the version of Cargo.toml in place of the one below. The identity is the one Partner Center gave. -->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+    xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
+    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap uap3 uap7 desktop rescap">
+  <Identity Name="BTDuong.Dawnbar" Publisher="CN=6EA860AE-E689-4C50-BAF0-74C62B194FB3" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Dawnbar</DisplayName>
+    <PublisherDisplayName>BTDuong</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="vi-vn" />
+  </Resources>
+  <Applications>
+    <Application Id="Dawnbar" Executable="dawnbar.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Dawnbar" Description="A floating glass bar for your desktop" BackgroundColor="transparent"
+          Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- Off until the user switches it on in the program. -->
+        <desktop:Extension Category="windows.startupTask" Executable="dawnbar.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="DawnbarStart" Enabled="false" DisplayName="Dawnbar" />
+        </desktop:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="dawnbar.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="dawnbar.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <!-- Notifications of other programs, and the player: only read when the user switches them on. -->
+    <uap3:Capability Name="userNotificationListener" />
+    <uap7:Capability Name="globalMediaControl" />
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="radios" />
+  </Capabilities>
+</Package>

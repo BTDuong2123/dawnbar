@@ -641,6 +641,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.step(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
+            } else if st.cfg.weather.town.is_some() && st.cfg.status.shows(Symbol::Weather) {
+                // Its place, so that the whole bar does not move when it comes.
+                chunk(f, tr("Weather"), String::new(), None, Act::None, &mut |f| {
+                    f.text(sky_glyph(smooth_core::feeds::Sky::Cloudy, true), 14.0, 400, c.dim);
+                    f.step(5.0);
+                    f.text("––°", 13.0, 600, c.dim);
+                });
             }
             if let Some(l) = st.keyboard.layout() {
                 chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {

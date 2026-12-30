@@ -6,7 +6,7 @@ Dawnbar has no account, no advertising, no analytics and no server of its own. T
 
 ## What stays on your PC
 
-Dawnbar keeps its data in `%LOCALAPPDATA%\Dawnbar`:
+Dawnbar from Microsoft Store keeps its data in `%LOCALAPPDATA%\Packages\BTDuong.Dawnbar_a7c1ytpe83pa0\LocalState`. Installed from its own setup file, it uses `%LOCALAPPDATA%\Dawnbar`. There you find:
 
 - your settings, to-do list, events and timers;
 - which apps you open from it, so that search can put them first, and screen time per app;
@@ -32,7 +32,7 @@ If you allow Dawnbar to ask Claude Code or Codex for your plan limits, those pro
 
 ## Deleting your data
 
-Open *Settings → Privacy → Your data* to see or delete the files. When you remove Dawnbar under Windows *Settings → Apps*, it asks whether to delete your settings, notes and lists too. A removal that runs silently keeps them; delete the folder above to remove them.
+Open *Settings → Privacy → Your data* to see or delete the files. When you remove Dawnbar from Microsoft Store, Windows deletes its folder with everything in it. If you installed it from its own setup file, the removal asks whether to delete your settings, notes and lists too; a silent removal keeps them, and you can then delete the folder yourself.
 
 ## Children
 
@@ -54,7 +54,7 @@ Dawnbar không có tài khoản, không quảng cáo, không thu thập thống 
 
 ## Những gì ở lại trên máy bạn
 
-Dawnbar lưu dữ liệu trong `%LOCALAPPDATA%\Dawnbar`:
+Dawnbar tải từ Microsoft Store lưu dữ liệu trong `%LOCALAPPDATA%\Packages\BTDuong.Dawnbar_a7c1ytpe83pa0\LocalState`. Bản cài từ file cài riêng dùng `%LOCALAPPDATA%\Dawnbar`. Trong đó có:
 
 - cài đặt, việc cần làm, sự kiện và hẹn giờ của bạn;
 - những ứng dụng bạn mở từ Dawnbar, để tìm kiếm xếp chúng lên trước, và thời gian dùng từng ứng dụng;
@@ -80,7 +80,7 @@ Nếu bạn cho phép Dawnbar hỏi Claude Code hoặc Codex về hạn mức, c
 
 ## Xóa dữ liệu
 
-Mở *Cài đặt → Quyền riêng tư → Dữ liệu của bạn* để xem hoặc xóa các tệp. Khi gỡ Dawnbar trong *Settings → Apps* của Windows, ứng dụng hỏi có xóa cả cài đặt, ghi chú và danh sách không. Gỡ ở chế độ im lặng thì giữ lại; muốn xóa hẳn hãy xóa thư mục ở trên.
+Mở *Cài đặt → Quyền riêng tư → Dữ liệu của bạn* để xem hoặc xóa các tệp. Khi gỡ bản tải từ Microsoft Store, Windows xóa thư mục của Dawnbar cùng mọi thứ trong đó. Với bản cài từ file cài riêng, lúc gỡ ứng dụng hỏi có xóa cả cài đặt, ghi chú và danh sách không; gỡ ở chế độ im lặng thì giữ lại, và bạn có thể tự xóa thư mục.
 
 ## Trẻ em
 

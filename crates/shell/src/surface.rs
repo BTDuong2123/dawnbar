@@ -750,7 +750,10 @@ impl Page {
         let mut old = std::mem::take(&mut self.sprites);
         for s in &list {
             let r = px(s.r, k);
-            let was = old.remove(&s.key);
+            // An app can turn out to be known by another name, as when the list of apps has been read. Its icon stays where it is.
+            let same = |(key, l): (&String, &Live)| (l.pic.is_some() && l.sprite.magnify && l.sprite.r == s.r && !list.iter().any(|x| x.key == *key)).then(|| key.clone());
+            let renamed = if s.magnify && !old.contains_key(&s.key) { old.iter().find_map(same) } else { None };
+            let was = old.remove(renamed.as_ref().unwrap_or(&s.key));
             let fresh = was.is_none();
             let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None, badge: None });
             let q = r.h / 2.0;

@@ -66,4 +66,23 @@ foreach ($x in $pngs) { $w.Write([byte[]]$x) }
 [IO.File]::WriteAllBytes((Join-Path $root 'crates\shell\res\dawnbar.ico'), $ico.ToArray())
 New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'images') | Out-Null
 foreach ($n in 300, 1080) { $b = New-Logo $n; $b.Save((Join-Path $PSScriptRoot "images\logo-$n.png"), [Drawing.Imaging.ImageFormat]::Png); $b.Dispose() }
-"icon $($ico.Length) bytes"
+# What the package shows in Start and on the taskbar. The names say for which size of screen each one is.
+$assets = Join-Path $PSScriptRoot 'package\Assets'
+New-Item -ItemType Directory -Force $assets | Out-Null
+function Save-Logo([string]$name, [int]$n, [double]$part) {
+    $all = New-Object Drawing.Bitmap $n, $n
+    $inner = [int]($n * $part); $b = New-Logo $inner
+    $g = [Drawing.Graphics]::FromImage($all)
+    $at = [int](($n - $inner) / 2); $g.DrawImage($b, $at, $at, $inner, $inner)
+    $g.Dispose(); $b.Dispose()
+    $all.Save((Join-Path $assets "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $all.Dispose()
+}
+foreach ($scale in 100, 125, 150, 200, 400) {
+    Save-Logo "StoreLogo.scale-$scale" ([int](50 * $scale / 100)) 1
+    Save-Logo "Square44x44Logo.scale-$scale" ([int](44 * $scale / 100)) 1
+    Save-Logo "Square150x150Logo.scale-$scale" ([int](150 * $scale / 100)) 0.6
+}
+foreach ($n in 16, 24, 32, 48, 256) {
+    foreach ($form in '', '_altform-unplated', '_altform-lightunplated') { Save-Logo "Square44x44Logo.targetsize-$n$form" $n 1 }
+}
+"icon $($ico.Length) bytes, $((Get-ChildItem $assets).Count) pictures for the package"

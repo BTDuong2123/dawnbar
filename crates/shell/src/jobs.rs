@@ -749,26 +749,40 @@ pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: b
     let link = link.clone();
     let turn = LOOK.fetch_add(1, SeqCst) + 1;
     thread("wallpaper", move || {
-        let (mut small, mut accent, mut blurred) = (vec![], None, vec![]);
-        for (id, x, y, w, h) in screens {
-            let now = os::wallpaper::current(x + w / 2, y + h / 2);
-            let k = SMALL / w.max(h).max(1) as f32;
-            let p = os::wallpaper::pixels(&now, ((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1));
-            if small.is_empty() {
-                accent = smooth_core::color::accent(&p.rgba());
-            }
-            small.push((id, p));
-            if blur {
-                let mut p = os::wallpaper::pixels(&now, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
-                p.blur(9);
-                blurred.push((id, p));
-            }
-        }
+        let (small, accent, blurred) = desktops(screens, blur);
         // Drop the result if a newer check has started.
         if LOOK.load(SeqCst) == turn {
             link.send(Msg::Wallpaper(small, accent, blurred));
         }
     });
+}
+/// The same for who waits for it.
+pub fn read_wallpaper(screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool) -> Receiver<Desktops> {
+    let (tx, rx) = channel();
+    thread("wallpaper", move || {
+        let _ = tx.send(desktops(screens, blur));
+    });
+    rx
+}
+/// A small picture of each desktop, the colour that goes with the first, and what the glass shows.
+pub type Desktops = (Vec<(isize, os::image::Pixels)>, Option<smooth_core::color::Color>, Vec<(isize, os::image::Pixels)>);
+fn desktops(screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool) -> Desktops {
+    let (mut small, mut accent, mut blurred) = (vec![], None, vec![]);
+    for (id, x, y, w, h) in screens {
+        let now = os::wallpaper::current(x + w / 2, y + h / 2);
+        let k = SMALL / w.max(h).max(1) as f32;
+        let p = os::wallpaper::pixels(&now, ((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1));
+        if small.is_empty() {
+            accent = smooth_core::color::accent(&p.rgba());
+        }
+        small.push((id, p));
+        if blur {
+            let mut p = os::wallpaper::pixels(&now, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+            p.blur(9);
+            blurred.push((id, p));
+        }
+    }
+    (small, accent, blurred)
 }
 
 pub fn startup(link: &Link) {

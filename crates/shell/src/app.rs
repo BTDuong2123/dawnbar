@@ -283,6 +283,10 @@ pub struct App {
     writer: store::Writer,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
+    /// Explorer's taskbar that knows our strips.
+    bar: isize,
+    /// `util::hurry` is still on.
+    hurried: bool,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// The files with limits of one's own.
@@ -497,6 +501,8 @@ impl App {
             writer,
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            bar: 0,
+            hurried: !run.trial,
             used_up: HashMap::new(),
             sources: vec![],
             agents: Default::default(),
@@ -569,6 +575,9 @@ impl App {
             calmed: vec![],
             quit: false,
         };
+        // Read while the rest is made ready, so that the glass is right from the first moment.
+        let all = a.monitors();
+        let desktop = jobs::read_wallpaper(a.pictured(&all), a.wallpaper_glass());
         a.tidy();
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
@@ -577,10 +586,16 @@ impl App {
         crate::clips::sweep(&a.st.stash);
         a.look();
         a.windows();
+        let desktop = desktop.recv_timeout(Duration::from_millis(1500)).ok();
+        let known = desktop.is_some();
+        if let Some(d) = desktop {
+            a.pictures(d);
+        }
         a.build()?;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        a.bar = taskbar::main_bar();
         // Everything else arrives while the bar is already there.
         a.banners();
         wins::watch(a.link.post(Msg::Windows));
@@ -596,7 +611,9 @@ impl App {
         a.watch_sources();
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
-        a.wallpaper();
+        if !known {
+            a.wallpaper();
+        }
         a.power();
         let now = Instant::now();
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
@@ -1148,6 +1165,9 @@ impl App {
             }
             Tick::Display => self.rebuild(),
             Tick::Trim => {
+                if std::mem::take(&mut self.hurried) {
+                    util::hurry(false);
+                }
                 if self.shown.panel.is_none() {
                     self.thin_out();
                     self.gfx.trim();
@@ -1288,14 +1308,23 @@ impl App {
             }
             Ev::Explorer => {
                 smooth_platform::indicator::wake();
-                // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
                     taskbar::cover_again();
                 }
-                for s in &mut self.screens {
-                    s.forget_strip();
+                // Our own tray host sends the same message when it starts, and each of our windows hears it. Giving the strips
+                // up for that made all maximised windows jump up and down, once for every window of ours.
+                let bar = taskbar::main_bar();
+                if std::mem::replace(&mut self.bar, bar) != bar {
+                    // A new taskbar knows nothing about the old one, nor about our strips.
+                    for s in &mut self.screens {
+                        s.forget_strip();
+                    }
+                    self.reserve();
+                } else {
+                    for s in &mut self.screens {
+                        s.check_strip(&self.st);
+                    }
                 }
-                self.reserve();
                 self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
@@ -1904,19 +1933,7 @@ impl App {
                     self.agents(by, now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
-                let other = replace_pictures(&mut st.desktops, small);
-                let glass = replace_pictures(&mut self.walls, blurred);
-                let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
-                if accent != st.accent || glass {
-                    st.accent = accent;
-                    self.look();
-                    self.restyle();
-                }
-                if other {
-                    self.dirty |= topic::WALL;
-                }
-            }
+            Msg::Wallpaper(small, accent, blurred) => self.pictures((small, accent, blurred)),
             Msg::DesktopChanged => self.wallpaper(),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
@@ -2002,16 +2019,33 @@ impl App {
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            // Plain until the picture is there: what lies behind would show through for a moment, in quite another colour.
+            let _ = s.restyle(&self.st, self.motion, solid || use_wall && wall.is_none(), wall);
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let glass = self.wallpaper_glass();
+        let all: Vec<util::Monitor> = self.screens.iter().map(|s| s.m.clone()).collect();
+        jobs::wallpaper(&self.link, self.pictured(&all), self.wallpaper_glass());
+    }
+    /// The screens whose desktop is needed.
+    fn pictured(&self, all: &[util::Monitor]) -> Vec<(isize, i32, i32, i32, i32)> {
         // The accent colour needs the main screen only.
-        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
-        let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
-        jobs::wallpaper(&self.link, v, glass);
+        let n = if self.wallpaper_glass() || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { all.len() } else { 1 };
+        all.iter().take(n).map(|m| (m.id, m.x, m.y, m.w, m.h)).collect()
+    }
+    fn pictures(&mut self, (small, accent, blurred): jobs::Desktops) {
+        let other = replace_pictures(&mut self.st.desktops, small);
+        let glass = replace_pictures(&mut self.walls, blurred);
+        let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
+        if accent != self.st.accent || glass {
+            self.st.accent = accent;
+            self.look();
+            self.restyle();
+        }
+        if other {
+            self.dirty |= topic::WALL;
+        }
     }
 
     /// The screens that get a bar. Notes on the way which ones there are to choose from.
@@ -2361,6 +2395,14 @@ impl App {
                 };
                 smooth_core::tasks::pinned_as(app, &pins, &st.shortcuts).to_string()
             });
+            if !was.is_empty() && was != id {
+                // The same window under a better name: its picture will do until the one for that name is there.
+                let mut icons = st.icons.borrow_mut();
+                if let (false, Some(Some(b))) = (icons.contains_key(&id), icons.get(was).cloned()) {
+                    icons.insert(id.clone(), Some(b));
+                    self.to.loader.load(id.clone(), Some(w.hwnd));
+                }
+            }
             owner.insert(w.hwnd, id);
         }
         let left_out = smooth_core::tasks::left_out(all.iter().map(|(w, aside)| (owner[&w.hwnd].as_str(), *aside)));

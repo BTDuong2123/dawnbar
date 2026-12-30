@@ -63,6 +63,14 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
+        "--setup" | "--install" | "--uninstall" if util::family().is_some() => {
+            eprintln!("Windows installs and removes this copy");
+            std::process::exit(2);
+        }
+        "--again" => {
+            guard::note_crashes(arg(1));
+            run(false, false)
+        }
         "" if install::is_setup() => end(install::setup(&args)),
         "--setup" => end(install::setup(&args)),
         "" | "--try" | "--settings" => run(first == "--try", first == "--settings"),
@@ -108,6 +116,8 @@ fn run(trial: bool, settings: bool) {
     let screens = var("DAWNBAR_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, settings, hands_off: var("DAWNBAR_TEST").is_some(), screens };
     if !trial {
+        // Until `Tick::Trim`.
+        util::hurry(true);
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
