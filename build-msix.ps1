@@ -60,6 +60,10 @@ if ($MakePri) {
     # Which picture is for which size of screen.
     $how = Join-Path $root 'dist\priconfig.xml'
     & $MakePri createconfig /cf $how /dq en-US /o | Out-Null
+    # One index for all sizes: parts of their own are for bundles only.
+    $c = [xml](Get-Content $how -Raw)
+    $c.SelectNodes("//packaging") | ForEach-Object { [void]$_.ParentNode.RemoveChild($_) }
+    $c.Save($how)
     & $MakePri new /pr $work /cf $how /mn (Join-Path $work 'AppxManifest.xml') /of (Join-Path $work 'resources.pri') /o | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "makepri ended with $LASTEXITCODE" }
     Remove-Item $how

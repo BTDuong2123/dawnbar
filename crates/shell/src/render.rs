@@ -54,6 +54,10 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("many") {
             many(&mut st);
         }
+        if has("music") {
+            // What the pill tells while no code is waiting.
+            st.code = None;
+        }
         for change in args.iter().filter_map(|a| a.strip_prefix("set=")) {
             match st.cfg.with(change) {
                 Some(c) => st.cfg = c,
