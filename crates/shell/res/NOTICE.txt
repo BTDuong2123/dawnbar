@@ -1,0 +1,19 @@
+DAWNBAR
+
+Copyright (C) 2026 Dawnbar contributors
+Copyright (C) 2026 Smooth contributors
+
+Dawnbar is a changed version of Smooth 0.6.1 (https://github.com/fursonek/smooth) by fursonek and
+contributors. It was changed from 29 December 2026 on: another name and logo, an installer, a page to
+lighten the computer, a tall Start menu, less processor time and memory, and no use of functions that
+Windows does not document. The authors of Smooth have no part in this version and do not endorse it.
+Please do not send them reports about it.
+
+This program is free software: you can redistribute it and/or modify it under the terms of version 3 of
+the GNU General Public License as published by the Free Software Foundation. It is distributed in the
+hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text of the licence follows, and after it
+the licences of the components that are built into the program.
+
+Dawnbar is an independent project, not connected with Microsoft. Windows is a trademark of the Microsoft
+group of companies. Other names belong to their owners.
