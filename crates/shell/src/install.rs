@@ -216,7 +216,7 @@ fn ask_kind(prepared: bool) -> Option<Kind> {
     }
 }
 /// Install. Whether it starts with Windows is asked by the program itself. `--silent` asks nothing and starts nothing, for many computers in a row; `--light` or `--full`
-/// says which it is to be.
+/// says which it is to be. `--replace`: in the place of the taskbar, Start and Alt+Tab from the start.
 pub fn setup(args: &[String]) -> Done {
     // Before that, Windows cannot show what Dawnbar is drawn with.
     if util::build() < 19041 {
@@ -237,7 +237,15 @@ pub fn setup(args: &[String]) -> Done {
     // A copy that is running writes its settings when it ends.
     stop(&to)?;
     let file = crate::app::file("config.toml");
-    let config = first_config(&file, kind, given.as_ref());
+    let mut config = first_config(&file, kind, given.as_ref());
+    if args.iter().any(|a| a == "--replace") {
+        // Only what was named: the other questions of the first run count as answered with no.
+        if !config.general.welcomed {
+            config.ask_first();
+        }
+        config.replace_shell(true);
+        config.general.welcomed = true;
+    }
     std::fs::create_dir_all(util::data_dir()).and_then(|_| config.save(&file)).map_err(wrong)?;
     install(!args.iter().any(|a| a == "--silent"))
 }

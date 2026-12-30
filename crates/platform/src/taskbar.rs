@@ -277,7 +277,13 @@ pub fn give_back(time: Duration) {
     ask(restore);
     if !time.is_zero() {
         finish(time);
+        return;
     }
+    // This copy goes on, so no guard looks after the rest.
+    ask(|| {
+        std::thread::sleep(Duration::from_millis(800));
+        return_room();
+    });
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
@@ -325,6 +331,133 @@ pub fn settle() {
     if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
         set_state(ABS_ALWAYSONTOP);
         set_state(state);
+    }
+    return_room();
+}
+
+type Sides = (i32, i32, i32, i32);
+fn sides(r: RECT) -> Sides {
+    (r.left, r.top, r.right, r.bottom)
+}
+/// The edge of `screen` a taskbar lies along, also when it has moved out of view there, and how deep it is.
+fn lies_along(screen: Sides, bar: Sides) -> Option<(Edge, i32)> {
+    let (w, h) = (bar.2 - bar.0, bar.3 - bar.1);
+    let (deep, upright) = (w.min(h), h > w);
+    let (length, shared) = if upright {
+        (screen.3 - screen.1, bar.3.min(screen.3) - bar.1.max(screen.1))
+    } else {
+        (screen.2 - screen.0, bar.2.min(screen.2) - bar.0.max(screen.0))
+    };
+    let near = |line: i32, from: i32, to: i32| (from - deep - 2..=to + deep + 2).contains(&line);
+    let edge = match upright {
+        true if near(screen.0, bar.0, bar.2) => Edge::Left,
+        true if near(screen.2, bar.0, bar.2) => Edge::Right,
+        false if near(screen.1, bar.1, bar.3) => Edge::Top,
+        false if near(screen.3, bar.1, bar.3) => Edge::Bottom,
+        _ => return None,
+    };
+    (deep > 0 && shared * 2 > length).then_some((edge, deep))
+}
+fn gap(screen: Sides, work: Sides, edge: Edge) -> i32 {
+    match edge {
+        Edge::Left => work.0 - screen.0,
+        Edge::Top => work.1 - screen.1,
+        Edge::Right => screen.2 - work.2,
+        Edge::Bottom => screen.3 - work.3,
+    }
+}
+fn with_gap(screen: Sides, mut work: Sides, edge: Edge, deep: i32) -> Sides {
+    match edge {
+        Edge::Left => work.0 = screen.0 + deep,
+        Edge::Top => work.1 = screen.1 + deep,
+        Edge::Right => work.2 = screen.2 - deep,
+        Edge::Bottom => work.3 = screen.3 - deep,
+    }
+    work
+}
+/// The work area without what is still kept free for a taskbar that is out of sight. `own`: the edge of our bar and how deep our strip is.
+/// Nothing if all is well, or if it is not the taskbar's: more than that is somebody else's.
+fn without_bars(screen: Sides, work: Sides, bars: &[Sides], own: (Edge, i32)) -> Option<Sides> {
+    let free = bars.iter().filter_map(|b| lies_along(screen, *b)).fold(work, |work, (edge, deep)| {
+        let (kept, ours) = (gap(screen, work, edge), if edge == own.0 { own.1 } else { 0 });
+        if kept > ours + 1 && kept <= deep + 2 && kept * 2 > deep { with_gap(screen, work, edge, ours) } else { work }
+    });
+    (free != work).then_some(free)
+}
+/// The other way round: the work area with room for a taskbar that is there to stay.
+fn with_bars(screen: Sides, work: Sides, bars: &[Sides]) -> Option<Sides> {
+    let room = bars.iter().filter_map(|b| lies_along(screen, *b)).fold(work, |work, (edge, deep)| if gap(screen, work, edge) < deep { with_gap(screen, work, edge, deep) } else { work });
+    (room != work).then_some(room)
+}
+fn bar_sides() -> Vec<(HWND, Sides)> {
+    let place = |h: HWND| {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r) }.ok().map(|_| (h, sides(r)))
+    };
+    explorer_bars().into_iter().filter_map(place).collect()
+}
+fn set_work_area(w: Sides, tell: bool) {
+    let mut r = RECT { left: w.0, top: w.1, right: w.2, bottom: w.3 };
+    let how = if tell { SPIF_SENDCHANGE } else { SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0) };
+    let _ = unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as _), how) };
+}
+/// Where a maximised window goes when the work area changes: its frame lies a little outside of it, and stays so.
+fn moved(window: Sides, was: Sides, now: Sides) -> Option<Sides> {
+    const FRAME: i32 = 40;
+    let edge = |w: i32, was: i32, now: i32| ((w - was).abs() <= FRAME).then_some(w + now - was);
+    let to = (edge(window.0, was.0, now.0)?, edge(window.1, was.1, now.1)?, edge(window.2, was.2, now.2)?, edge(window.3, was.3, now.3)?);
+    (to != window).then_some(to)
+}
+/// Explorer does that for everybody, but it does not know about this work area.
+fn stretch_maximised(monitor: isize, was: Sides, now: Sides) {
+    let mut after = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, after, None, None) } {
+        after = Some(h);
+        let mut r = RECT::default();
+        unsafe {
+            let here = IsZoomed(h).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize == monitor;
+            if !here || GetWindowRect(h, &mut r).is_err() {
+                continue;
+            }
+            if let Some(to) = moved(sides(r), was, now) {
+                let _ = SetWindowPos(h, None, to.0, to.1, to.2 - to.0, to.3 - to.1, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
+}
+/// Windows 11 keeps the room of a hidden taskbar at the left or the right. What the work area of this screen should be then.
+pub fn room_left_over(m: &crate::util::Monitor, edge: Edge, deep: i32) -> Option<Sides> {
+    let (screen, work) = ((m.x, m.y, m.x + m.w, m.y + m.h), work_area(m.id)?);
+    // Looking for the taskbars costs more, and there almost never is anything to find.
+    let all = [Edge::Left, Edge::Top, Edge::Right, Edge::Bottom];
+    if RETURNED.load(SeqCst) || !all.into_iter().any(|e| gap(screen, work, e) > if e == edge { deep + 1 } else { 1 }) {
+        return None;
+    }
+    let bars: Vec<Sides> = bar_sides().into_iter().filter(|(h, _)| is_clear(*h) || !unsafe { IsWindowVisible(*h) }.as_bool()).map(|b| b.1).collect();
+    without_bars(screen, work, &bars, (edge, deep))
+}
+/// Nobody is told: Explorer would work it out anew at once, and keep the room again.
+pub fn take_room(monitor: isize, work: Sides) {
+    ask(move || {
+        if let (false, Some(was)) = (RETURNED.load(SeqCst), work_area(monitor)) {
+            set_work_area(work, false);
+            stretch_maximised(monitor, was, work);
+        }
+    });
+}
+/// After `restore`: Explorer may not know that its room was taken.
+fn return_room() {
+    if hidden() || state() & ABS_AUTOHIDE != 0 {
+        return;
+    }
+    let bars: Vec<_> = bar_sides().into_iter().filter(|(h, _)| unsafe { IsWindowVisible(*h) }.as_bool()).collect();
+    for (h, bar) in bars {
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) }.as_bool() {
+            if let Some(w) = with_bars(sides(m.rcMonitor), sides(m.rcWork), &[bar]) {
+                set_work_area(w, true);
+            }
+        }
     }
 }
 
@@ -477,6 +610,36 @@ mod tests {
             let other = if edge.upright() { (all.0, 200, all.2, 1300) } else { (-1800, all.1, -100, all.3) };
             assert!(strip_uncovered(other, &m, edge, 60), "{edge:?}");
         }
+    }
+    #[test]
+    fn the_room_of_a_hidden_taskbar_is_taken_and_given_back() {
+        let s = (0, 0, 2560, 1440);
+        let own = (Edge::Bottom, 80);
+        // Ours at the bottom, and what Windows still keeps for its own one: work area, where that is, and what it should be.
+        for (work, bar, right) in [
+            ((0, 0, 2464, 1360), (2464, 0, 2560, 1440), (0, 0, 2560, 1360)),
+            // Hidden by itself: only a line of it is on the screen.
+            ((0, 0, 2464, 1360), (2558, 0, 2654, 1440), (0, 0, 2560, 1360)),
+            ((96, 0, 2560, 1360), (0, 0, 96, 1440), (0, 0, 2560, 1360)),
+            ((0, 96, 2560, 1360), (0, 0, 2560, 96), (0, 0, 2560, 1360)),
+            ((0, 0, 2560, 1344), (0, 1344, 2560, 1440), (0, 0, 2560, 1360)),
+        ] {
+            assert_eq!(without_bars(s, work, &[bar], own), Some(right), "{bar:?}");
+            assert_eq!(without_bars(s, right, &[bar], own), None, "once is enough");
+        }
+        let right = (2464, 0, 2560, 1440);
+        assert_eq!(without_bars(s, (0, 0, 2260, 1360), &[right], own), None, "somebody else has a place there");
+        assert_eq!(without_bars(s, (300, 0, 2560, 1360), &[right], own), None);
+        assert_eq!(without_bars(s, (0, 0, 2464, 1360), &[(2560, 0, 5120, 48)], own), None, "a taskbar of another screen");
+        assert_eq!(with_bars(s, s, &[right]), Some((0, 0, 2464, 1440)));
+        assert_eq!(with_bars(s, (0, 0, 2464, 1440), &[right]), None);
+        assert_eq!(with_bars((-1920, 0, 0, 1080), (-1920, 0, 0, 1080), &[(-1920, 1032, 0, 1080)]), Some((-1920, 0, 0, 1032)));
+        // A maximised window, with its frame outside; a program that draws its own; and one that is not there.
+        let (was, now) = ((0, 0, 2464, 1324), (0, 0, 2560, 1324));
+        assert_eq!(moved((-16, -16, 2480, 1340), was, now), Some((-16, -16, 2576, 1340)));
+        assert_eq!(moved((0, 0, 2464, 1324), was, now), Some(now));
+        assert_eq!(moved((-16, -16, 2576, 1340), was, now), None, "it has gone there by itself");
+        assert_eq!(moved((0, 0, 1200, 1324), was, now), None);
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]

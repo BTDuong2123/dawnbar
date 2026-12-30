@@ -205,6 +205,8 @@ const STRIP_TRIES: u8 = 5;
 
 /// So many of them are for the strip that is there, the others for a new one.
 const STRIP_KEEPS: u8 = 2;
+/// So long after the room of the taskbar was last taken, the next time is a new one.
+const ROOM_HELD: Duration = Duration::from_secs(60);
 /// How long to leave Explorer alone after its last answer.
 fn patience(tries: u8) -> Duration {
     Duration::from_secs(1 << tries.min(4))
@@ -248,7 +250,9 @@ pub struct Overlay {
     thumbs_at: Option<Instant>,
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
-   strip_tries: u8,
+    strip_tries: u8,
+    /// How often the room of the hidden taskbar was taken lately, and when last.
+    room: (u8, Option<Instant>),
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -341,6 +345,7 @@ impl Overlay {
             thumbs_for: vec![],
             strip: None,
             strip_tries: 0,
+            room: (0, None),
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -479,6 +484,23 @@ impl Overlay {
                 self.strip = None;
             }
             self.reserve(st, true);
+        }
+    }
+    /// Windows is to keep no room for the taskbar that is hidden. If it insists, it wins: windows must not jump to and fro.
+    pub fn check_room(&mut self, st: &State) {
+        let deep = match &self.strip {
+            Some(s) if s.answered().is_none() => return,
+            Some(_) => (layout::strip(st) * self.scale).round() as i32,
+            None => 0,
+        };
+        let since = self.room.1.map(|t| t.elapsed());
+        if since.is_some_and(|t| t > ROOM_HELD) {
+            self.room = (0, None);
+        }
+        let Some(work) = smooth_platform::taskbar::room_left_over(&self.m, self.edge, deep) else { return };
+        if since.is_none_or(|t| t >= patience(self.room.0)) && ask_again(&mut self.room.0, true) {
+            self.room.1 = Some(Instant::now());
+            smooth_platform::taskbar::take_room(self.m.id, work);
         }
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.

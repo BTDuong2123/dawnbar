@@ -39,6 +39,7 @@ const HELP: &str = "dawnbar [option]
   --setup       the same, starting with Windows and light or full
                 --light, --full: which of them; --silent: ask nothing
                 --given: the settings in the .toml file beside this program
+                --replace: take the place of the taskbar, Start and Alt+Tab
   --share FILE  write the settings for other computers into a file
   --uninstall   remove that copy; with --silent nothing is asked and the settings stay
   --version";
@@ -83,7 +84,11 @@ fn main() {
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
-        "--restore" => guard::give_back(),
+        "--restore" => {
+            guard::give_back();
+            std::thread::sleep(Duration::from_secs(1));
+            taskbar::settle();
+        }
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {

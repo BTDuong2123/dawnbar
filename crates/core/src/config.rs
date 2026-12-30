@@ -1338,6 +1338,12 @@ impl Config {
         self.look_on(false);
         (self.ai.t3, self.ai.claude, self.ai.codex) = (false, false, false);
     }
+    /// Whoever replaces the taskbar wants its Start gone too, not only the bar. Each can be switched by itself after that.
+    pub fn replace_shell(&mut self, on: bool) {
+        let g = &mut self.general;
+        g.replace_taskbar = on;
+        (g.win_key, g.alt_tab) = (g.win_key || on, g.alt_tab || on);
+    }
     /// The keys of Windows that open something here instead.
     pub fn take_keys(&mut self, on: bool) {
         let g = &mut self.general;
@@ -1557,6 +1563,11 @@ mod tests {
         let g = &c.general;
         assert!(!(g.replace_taskbar || g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.search_key));
         assert!(!c.reads_notifications() && !c.feeds.clipboard && !c.hides_banners() && !(c.ai.t3 || c.ai.claude || c.ai.codex));
+        c.replace_shell(true);
+        assert!(c.general.replace_taskbar && c.general.win_key && c.general.alt_tab, "its Start goes with it");
+        c.replace_shell(false);
+        assert!(!c.general.replace_taskbar && c.general.win_key, "the keys stay as they are");
+        c.take_keys(false);
         (c.general.replace_taskbar, c.ai) = (true, Ai::default());
         c.take_keys(true);
         c.look_on(true);

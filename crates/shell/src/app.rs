@@ -1025,16 +1025,17 @@ impl App {
                 }
                 self.look_around();
                 // Explorer does not always say so when a strip is gone.
-                for s in &mut self.screens {
-                    s.check_strip(&self.st);
-                }
+                self.check_strips();
                 if self.to.keyboard.is_some() {
                     // Over a program that runs as administrator no keys are heard.
                     self.look_at_keyboard();
                 }
                 self.after(Tick::Look, self.pause());
             }
-            Tick::Cover => taskbar::cover_again(),
+            Tick::Cover => {
+                taskbar::cover_again();
+                self.check_strips();
+            }
             Tick::Tip => self.show_tip(),
             Tick::Peek => self.peek_now(),
             Tick::Line => self.dirty |= topic::MEDIA,
@@ -1321,16 +1322,12 @@ impl App {
                     }
                     self.reserve();
                 } else {
-                    for s in &mut self.screens {
-                        s.check_strip(&self.st);
-                    }
+                    self.check_strips();
                 }
                 self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
-                for s in &mut self.screens {
-                    s.check_strip(&self.st);
-                }
+                self.check_strips();
             }
             Ev::Ending => {
                 self.screen_time();
@@ -2107,8 +2104,8 @@ impl App {
                     s.check_thumbs();
                 }
             }
+            self.check_strips();
             for s in &mut self.screens {
-                s.check_strip(&self.st);
                 s.settle();
             }
             return;
@@ -2292,6 +2289,16 @@ impl App {
             self.st.progress.clear();
         }
         self.reserve();
+    }
+    /// Our strips are to be there, and the one of the taskbar we hide is not.
+    fn check_strips(&mut self) {
+        let ours = self.st.cfg.general.replace_taskbar && !self.run.trial;
+        for s in &mut self.screens {
+            s.check_strip(&self.st);
+            if ours {
+                s.check_room(&self.st);
+            }
+        }
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
